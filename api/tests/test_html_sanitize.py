@@ -22,3 +22,11 @@ def test_script_and_data_image_do_not_survive() -> None:
     assert "alert" not in cleaned.lower()
     assert "data:image" not in cleaned
     assert "/api/uploads/courses/media/abc.png" in cleaned
+
+
+def test_image_alignment_survives() -> None:
+    html = '<img src="/api/uploads/courses/media/abc.png" alt="ok" style="text-align: center; position: absolute">'
+    cleaned = sanitize_html(html) or ""
+    assert "text-align" in cleaned
+    assert "center" in cleaned
+    assert "position" not in cleaned

@@ -71,9 +71,22 @@
 }
 
 .rich-text-editor img {
+  display: block;
   max-width: 100%;
   height: auto;
-  margin: 0.5rem 0;
+  margin: 0.5rem auto 0.5rem 0;
+}
+
+.rich-text-editor img[style*="text-align: center"],
+.rich-text-editor img[style*="text-align:center"] {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.rich-text-editor img[style*="text-align: right"],
+.rich-text-editor img[style*="text-align:right"] {
+  margin-left: auto;
+  margin-right: 0;
 }
 
 .rich-text-editor table {

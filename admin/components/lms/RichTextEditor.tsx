@@ -65,6 +65,27 @@ const HIGHLIGHT_COLORS = [
   { label: "Orange", value: "#fed7aa" },
 ] as const;
 
+const IMAGE_ALIGNMENTS = ["left", "center", "right", "justify"] as const;
+
+const AlignableImage = Image.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      textAlign: {
+        default: null,
+        parseHTML: (element) => {
+          const alignment = element.style.textAlign;
+          return IMAGE_ALIGNMENTS.includes(alignment as (typeof IMAGE_ALIGNMENTS)[number]) ? alignment : null;
+        },
+        renderHTML: (attributes) => {
+          if (!attributes.textAlign) return {};
+          return { style: `text-align: ${attributes.textAlign}` };
+        },
+      },
+    };
+  },
+});
+
 function imageFilesFromClipboard(clipboard: DataTransfer): File[] {
   const files = Array.from(clipboard.files).filter((file) => file.type.startsWith("image/"));
   if (files.length > 0) return files;
@@ -163,8 +184,8 @@ export default function RichTextEditor({ value, onChange, placeholder }: RichTex
           target: "_blank",
         },
       }),
-      Image.configure({
-        inline: true,
+      AlignableImage.configure({
+        inline: false,
         HTMLAttributes: {
           class: "max-w-full h-auto rounded-md",
         },
@@ -450,29 +471,29 @@ export default function RichTextEditor({ value, onChange, placeholder }: RichTex
             </IconButton>
             <IconButton
               title="Align left"
-              active={editor.isActive({ textAlign: "left" })}
-              onClick={() => editor.chain().focus().setTextAlign("left").run()}
+              active={alignmentActive(editor, "left")}
+              onClick={() => alignContent(editor, "left")}
             >
               <IconAlignLeft />
             </IconButton>
             <IconButton
               title="Align center"
-              active={editor.isActive({ textAlign: "center" })}
-              onClick={() => editor.chain().focus().setTextAlign("center").run()}
+              active={alignmentActive(editor, "center")}
+              onClick={() => alignContent(editor, "center")}
             >
               <IconAlignCenter />
             </IconButton>
             <IconButton
               title="Align right"
-              active={editor.isActive({ textAlign: "right" })}
-              onClick={() => editor.chain().focus().setTextAlign("right").run()}
+              active={alignmentActive(editor, "right")}
+              onClick={() => alignContent(editor, "right")}
             >
               <IconAlignRight />
             </IconButton>
             <IconButton
               title="Justify"
-              active={editor.isActive({ textAlign: "justify" })}
-              onClick={() => editor.chain().focus().setTextAlign("justify").run()}
+              active={alignmentActive(editor, "justify")}
+              onClick={() => alignContent(editor, "justify")}
             >
               <IconAlignJustify />
             </IconButton>
@@ -565,6 +586,23 @@ function getBlockStyle(editor: Editor): string {
   return "paragraph";
 }
 
+function alignContent(editor: Editor, alignment: (typeof IMAGE_ALIGNMENTS)[number]) {
+  if (editor.isActive("image")) {
+    editor.chain().focus().updateAttributes("image", { textAlign: alignment }).run();
+    return;
+  }
+  editor.chain().focus().setTextAlign(alignment).run();
+}
+
+function alignmentActive(editor: Editor, alignment: (typeof IMAGE_ALIGNMENTS)[number]) {
+  if (editor.isActive("image")) {
+    const current = editor.getAttributes("image").textAlign as string | null;
+    if (alignment === "left") return !current || current === "left";
+    return current === alignment;
+  }
+  return editor.isActive({ textAlign: alignment });
+}
+
 function applyBlockStyle(editor: Editor, style: string) {
   const chain = editor.chain().focus();
   if (style === "heading-1") chain.setHeading({ level: 1 }).run();
@@ -606,6 +644,7 @@ function IconButton({
       aria-label={title}
       aria-pressed={active}
       disabled={disabled}
+      onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
       className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border text-sm disabled:opacity-40 ${
         active

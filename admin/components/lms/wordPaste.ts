@@ -26,18 +26,25 @@ export function cleanWordHtml(html: string): { html: string; skippedFileImages: 
   });
   doc.body.querySelectorAll("*").forEach((el) => cleanElement(el as HTMLElement));
   ensureTableCells(doc.body);
+  liftBlockImages(doc.body);
   return { html: doc.body.innerHTML, skippedFileImages };
 }
 
 export function dataUrlToFile(dataUrl: string, name: string): File | null {
-  const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+)(?:;[\w.+-]+=[^;,]*)*;base64,([A-Za-z0-9+/=\s]+)$/);
+  const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+)(?:;[^,]*)?;base64,([\s\S]+)$/i);
   if (!match) return null;
-  const type = match[1];
-  const binary = atob(match[2].replace(/\s/g, ""));
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-  const extension = type.split("/")[1]?.replace("jpeg", "jpg") || "png";
-  return new File([bytes], name.endsWith(`.${extension}`) ? name : `${name}.${extension}`, { type });
+  const type = match[1].toLowerCase();
+  const payload = match[2].replace(/\s/g, "");
+  if (!payload || !/^[A-Za-z0-9+/=]+$/.test(payload)) return null;
+  try {
+    const binary = atob(payload);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    const extension = type.split("/")[1]?.replace("jpeg", "jpg").replace(/[^a-z0-9].*$/i, "") || "png";
+    return new File([bytes], name.endsWith(`.${extension}`) ? name : `${name}.${extension}`, { type });
+  } catch {
+    return null;
+  }
 }
 
 export async function replaceDataImages(
@@ -52,10 +59,7 @@ export async function replaceDataImages(
     if (!src.startsWith("data:image/")) continue;
     index += 1;
     const file = dataUrlToFile(src, `word-image-${index}`);
-    if (!file) {
-      img.remove();
-      continue;
-    }
+    if (!file) continue;
     const url = await upload(file);
     img.setAttribute("src", url);
   }
@@ -81,11 +85,12 @@ export function cleanDocsHtml(html: string): { html: string; skippedFileImages: 
   const doc = new DOMParser().parseFromString(html, "text/html");
   doc.querySelectorAll("style, script, meta, link, title").forEach((node) => node.remove());
   removeComments(doc);
+  stripOfficeTags(doc.body);
   doc.querySelectorAll("[id^='docs-internal-guid']").forEach((node) => unwrap(node));
   promoteDocsFormatting(doc.body);
   doc.body.querySelectorAll("*").forEach((el) => cleanElement(el as HTMLElement));
-  wrapBareImages(doc.body);
   ensureTableCells(doc.body);
+  liftBlockImages(doc.body);
   return { html: doc.body.innerHTML, skippedFileImages: 0 };
 }
 
@@ -101,6 +106,23 @@ export async function replaceRemoteImages(
   let index = 0;
   for (const img of Array.from(doc.querySelectorAll("img"))) {
     const src = img.getAttribute("src") || "";
+    if (src.startsWith("/api/uploads/") || src.startsWith("/uploads/")) continue;
+    if (src.startsWith("data:image/")) {
+      index += 1;
+      try {
+        const file = dataUrlToFile(src, `docs-image-${index}`);
+        if (file) {
+          img.setAttribute("src", await upload(file));
+          continue;
+        }
+        if (await useSpareImage(img, spares, upload)) continue;
+      } catch {
+        if (await useSpareImage(img, spares, upload)) continue;
+      }
+      skipped += 1;
+      img.remove();
+      continue;
+    }
     if (src.startsWith("data:")) continue;
     if (!src.startsWith("https://")) {
       if (!(await useSpareImage(img, spares, upload))) {
@@ -182,9 +204,18 @@ async function sniffImageType(blob: Blob): Promise<string | null> {
 function promoteDocsFormatting(root: HTMLElement) {
   root.querySelectorAll("span").forEach((span) => {
     const style = span.getAttribute("style") || "";
-    if (/font-weight:\s*(700|800|900|bold)/i.test(style)) wrapChildren(span, "strong");
-    if (/font-style:\s*italic/i.test(style)) wrapChildren(span, "em");
-    if (/text-decoration:[^;]*underline/i.test(style)) wrapChildren(span, "u");
+    const bold = /font-weight:\s*(700|800|900|bold)/i.test(style);
+    const italic = /font-style:\s*italic/i.test(style);
+    const underline = /text-decoration:[^;]*underline/i.test(style);
+    if (!bold && !italic && !underline) return;
+    span.querySelectorAll("img").forEach((img) => span.parentElement?.insertBefore(img, span));
+    if (!span.childNodes.length) {
+      span.remove();
+      return;
+    }
+    if (bold) wrapChildren(span, "strong");
+    if (italic) wrapChildren(span, "em");
+    if (underline) wrapChildren(span, "u");
   });
 }
 
@@ -194,27 +225,37 @@ function wrapChildren(el: Element, tag: string) {
   el.appendChild(wrapper);
 }
 
-function wrapBareImages(root: HTMLElement) {
-  root.querySelectorAll("img").forEach((img) => {
-    if (img.closest("p, h1, h2, h3, li, td, th, blockquote")) return;
-    const paragraph = img.ownerDocument.createElement("p");
-    img.replaceWith(paragraph);
-    paragraph.appendChild(img);
-    let parent = paragraph.parentElement;
-    while (parent && parent !== root && !["DIV", "BODY", "TD", "TH", "LI"].includes(parent.tagName)) {
-      const host = parent;
-      parent = host.parentElement;
-      const siblings = Array.from(host.childNodes).filter((node) => {
-        if (node.nodeType === Node.TEXT_NODE) return (node.textContent || "").replace(/\u00a0/g, " ").trim() !== "";
-        return node.nodeType === Node.ELEMENT_NODE;
-      });
-      if (siblings.length === 1) host.replaceWith(paragraph);
-      else {
-        host.parentElement?.insertBefore(paragraph, host);
-        break;
+const BLOCK_IMAGE_PARENTS = new Set(["BODY", "LI", "TD", "TH", "BLOCKQUOTE", "DIV"]);
+
+function liftBlockImages(root: HTMLElement) {
+  for (const img of Array.from(root.querySelectorAll("img"))) {
+    if (!img.style.textAlign) {
+      let ancestor = img.parentElement;
+      while (ancestor && ancestor !== root) {
+        const align = ancestor.style.textAlign;
+        if (align === "left" || align === "center" || align === "right" || align === "justify") {
+          img.style.textAlign = align;
+          break;
+        }
+        ancestor = ancestor.parentElement;
       }
     }
-  });
+    let node: Element = img;
+    while (node.parentElement && !BLOCK_IMAGE_PARENTS.has(node.parentElement.tagName)) {
+      const parent = node.parentElement;
+      if (!parent.parentElement) break;
+      const meaningful = Array.from(parent.childNodes).filter((child) => {
+        if (child.nodeType === Node.TEXT_NODE) return (child.textContent || "").replace(/\u00a0/g, " ").trim() !== "";
+        return child.nodeType === Node.ELEMENT_NODE;
+      });
+      if (meaningful.length <= 1) {
+        parent.replaceWith(node);
+        continue;
+      }
+      if (meaningful[meaningful.length - 1] === node) parent.after(node);
+      else parent.before(node);
+    }
+  }
 }
 
 function removeComments(root: Document | HTMLElement) {
@@ -385,7 +426,7 @@ function headingLevel(el: Element): number | null {
 
 function ensureTableCells(root: HTMLElement) {
   root.querySelectorAll("td, th").forEach((cell) => {
-    const blocks = new Set(["P", "H1", "H2", "H3", "UL", "OL", "BLOCKQUOTE", "TABLE", "HR"]);
+    const blocks = new Set(["P", "H1", "H2", "H3", "UL", "OL", "BLOCKQUOTE", "TABLE", "HR", "IMG"]);
     const children = Array.from(cell.childNodes);
     const hasBlock = children.some(
       (node) => node.nodeType === Node.ELEMENT_NODE && blocks.has((node as Element).tagName),

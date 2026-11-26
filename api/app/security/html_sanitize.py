@@ -43,7 +43,7 @@ ALLOWED_TAGS = [
 
 ALLOWED_ATTRIBUTES = {
     "a": ["href", "title", "target", "rel", "class"],
-    "img": ["src", "alt", "title", "class"],
+    "img": ["src", "alt", "title", "class", "style"],
     "span": ["class", "style"],
     "mark": ["class", "style"],
     "p": ["class", "style"],
