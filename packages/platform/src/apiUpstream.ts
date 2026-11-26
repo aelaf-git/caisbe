@@ -3,7 +3,9 @@
  * Never use public Cloudflare / onrender HTTPS from a Render service (Error 1000).
  */
 
-export const UPSTREAM_FETCH_TIMEOUT_MS = 12_000;
+// A production wake-up answered /api/health in about 17s. The old 12s cutoff
+// aborted that request and the admin showed "Unable to reach the API."
+export const UPSTREAM_FETCH_TIMEOUT_MS = 30_000;
 /** Failed tries after the first. Five attempts total while the API is still booting. */
 export const UPSTREAM_COLD_START_RETRIES = 4;
 /** Pause after each failed try grows by this amount: 2s, 4s, 6s, then 8s. */
