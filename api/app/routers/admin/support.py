@@ -778,18 +778,18 @@ def _load_course_admin(db: Session, course_id: int) -> Course:
     course = (
         db.query(Course)
         .options(
-            joinedload(Course.chapters)
-            .joinedload(Chapter.lessons)
-            .joinedload(Lesson.blocks)
-            .joinedload(ContentBlock.quiz)
-            .joinedload(Quiz.questions)
-            .joinedload(QuizQuestion.choices),
-            joinedload(Course.chapters)
-            .joinedload(Chapter.blocks)
-            .joinedload(ContentBlock.quiz)
-            .joinedload(Quiz.questions)
-            .joinedload(QuizQuestion.choices),
-            joinedload(Course.final_exam).joinedload(FinalExam.questions).joinedload(QuizQuestion.choices),
+            selectinload(Course.chapters)
+            .selectinload(Chapter.lessons)
+            .selectinload(Lesson.blocks)
+            .selectinload(ContentBlock.quiz)
+            .selectinload(Quiz.questions)
+            .selectinload(QuizQuestion.choices),
+            selectinload(Course.chapters)
+            .selectinload(Chapter.blocks)
+            .selectinload(ContentBlock.quiz)
+            .selectinload(Quiz.questions)
+            .selectinload(QuizQuestion.choices),
+            selectinload(Course.final_exam).selectinload(FinalExam.questions).selectinload(QuizQuestion.choices),
             joinedload(Course.certificate_template),
         )
         .filter(Course.id == course_id)
