@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlparse
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.models import Seminar, SeminarAccessToken, SeminarRegistration, User
 from app.security.auth import hash_password, hash_secure_token, new_secure_token
 from app.services.seminar_registration import ACCESS_HOURS
@@ -285,3 +286,28 @@ def test_manage_get_patch_cancel(client: TestClient, db: Session) -> None:
 def test_hash_roundtrip() -> None:
     raw, token_hash = new_secure_token()
     assert hash_secure_token(raw) == token_hash
+
+
+def test_production_priced_seminar_stays_unpaid(client: TestClient, db: Session, monkeypatch) -> None:
+    monkeypatch.setattr(settings, "app_env", "production")
+    monkeypatch.setattr(settings, "stripe_secret_key", "")
+    monkeypatch.setattr(settings, "stripe_publishable_key", "")
+    seminar = _seminar(
+        db,
+        member_price_cents=5000,
+        non_member_price_cents=7500,
+        student_price_cents=4000,
+    )
+    raw = _access(db, seminar)
+
+    registered = client.post(
+        f"/api/seminars/{seminar.id}/register",
+        json=_register_payload(raw),
+    )
+
+    assert registered.status_code == 503, registered.text
+    assert registered.json()["detail"] == "Card payment is not available yet. CAISBE is connecting Stripe."
+    row = db.query(SeminarRegistration).filter(SeminarRegistration.seminar_id == seminar.id).one()
+    assert row.status == "pending_payment"
+    assert row.paid_at is None
+    assert row.amount_cents == 5000

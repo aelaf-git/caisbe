@@ -355,13 +355,29 @@ def create_registration(
     return row, checkout_url, manage_raw
 
 
+_CARD_UNAVAILABLE = "Card payment is not available yet. CAISBE is connecting Stripe."
+
+
 def create_seminar_checkout(
     db: Session,
     seminar: Seminar,
     registration: SeminarRegistration,
 ) -> tuple[str | None, str | None]:
-    """Create Stripe Checkout when configured; otherwise mark paid (dev). Returns (checkout_url, manage_raw)."""
-    if registration.amount_cents <= 0 or not settings.stripe_secret_key:
+    """Create Stripe Checkout when configured; otherwise mark paid outside production.
+
+    A zero amount is finalized with no Stripe session. A priced seat without a
+    Stripe key is finalized only in development. Production leaves it unpaid.
+    Returns (checkout_url, manage_raw).
+    """
+    if registration.amount_cents <= 0:
+        manage_raw = finalize_paid_registration(db, seminar, registration)
+        return None, manage_raw
+    if not settings.stripe_secret_key.strip():
+        if settings.is_production:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=_CARD_UNAVAILABLE,
+            )
         manage_raw = finalize_paid_registration(db, seminar, registration)
         return None, manage_raw
 
@@ -419,7 +435,7 @@ def confirm_seminar_payment(
     if row.stripe_session_id and row.stripe_session_id != session_id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Session mismatch.")
 
-    if settings.stripe_secret_key:
+    if settings.stripe_secret_key.strip():
         import stripe
 
         stripe.api_key = settings.stripe_secret_key
@@ -430,6 +446,11 @@ def confirm_seminar_payment(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Payment not completed.",
             )
+    elif settings.is_production:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=_CARD_UNAVAILABLE,
+        )
     row.stripe_session_id = session_id
     manage_raw = finalize_paid_registration(db, seminar, row)
     return row, manage_raw

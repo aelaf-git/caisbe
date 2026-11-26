@@ -1,5 +1,9 @@
+import logging
+
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_JWT_SECRET = "change-me-in-production-use-a-long-random-string"
 DEFAULT_ADMIN_PASSWORD = "adminpass123"
@@ -112,6 +116,11 @@ def validate_production_settings() -> None:
         raise RuntimeError(
             "Refusing to start in production with the default JWT_SECRET. "
             "Set a strong JWT_SECRET in the environment."
+        )
+    if not settings.stripe_secret_key.strip() or not settings.stripe_publishable_key.strip():
+        logger.warning(
+            "Card payments are off. Set STRIPE_SECRET_KEY and STRIPE_PUBLISHABLE_KEY "
+            "before taking paid enrollments."
         )
 
 

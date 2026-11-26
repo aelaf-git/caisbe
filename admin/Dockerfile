@@ -11,6 +11,7 @@ COPY packages/platform ./packages/platform
 RUN npm ci
 
 COPY packages/platform ./packages/platform
+COPY fonts ./fonts
 COPY admin ./admin
 
 WORKDIR /app/admin

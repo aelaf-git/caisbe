@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models import Course, Enrollment, LoginEvent, Notification, Payment, User
+from app.models import Course, Enrollment, LoginEvent, Notification, Order, Payment, User
 from app.security.auth import hash_password
 from app.services.commerce import fulfill_stripe_session
 
@@ -316,3 +316,26 @@ def test_successful_login_is_stored(client: TestClient, db: Session) -> None:
     assert overview.status_code == 200, overview.text
     emails = [row["email"] for row in overview.json()["login_events"] if row["success"]]
     assert student.email in emails
+
+
+def test_production_checkout_without_stripe_does_not_enroll(
+    client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "app_env", "production")
+    monkeypatch.setattr(settings, "stripe_secret_key", "")
+    monkeypatch.setattr(settings, "stripe_publishable_key", "")
+    student = _user(db, email="prod-checkout@example.com")
+    course = _course(db)
+    headers = _auth(_login(client, student.email))
+
+    refused = client.post("/api/me/checkout", headers=headers, json={"course_id": course.id})
+
+    assert refused.status_code == 503, refused.text
+    assert refused.json()["detail"] == "Card payment is not available yet. CAISBE is connecting Stripe."
+    assert (
+        db.query(Enrollment)
+        .filter(Enrollment.user_id == student.id, Enrollment.course_id == course.id)
+        .first()
+        is None
+    )
+    assert db.query(Order).filter(Order.user_id == student.id, Order.status == "paid").first() is None

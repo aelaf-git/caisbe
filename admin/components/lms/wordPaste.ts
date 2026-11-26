@@ -24,8 +24,10 @@ export function cleanWordHtml(html: string): { html: string; skippedFileImages: 
       img.remove();
     }
   });
+  promoteDocsFormatting(doc.body);
   doc.body.querySelectorAll("*").forEach((el) => cleanElement(el as HTMLElement));
   ensureTableCells(doc.body);
+  dropEmptyColumns(doc.body);
   liftBlockImages(doc.body);
   return { html: doc.body.innerHTML, skippedFileImages };
 }
@@ -90,6 +92,7 @@ export function cleanDocsHtml(html: string): { html: string; skippedFileImages: 
   promoteDocsFormatting(doc.body);
   doc.body.querySelectorAll("*").forEach((el) => cleanElement(el as HTMLElement));
   ensureTableCells(doc.body);
+  dropEmptyColumns(doc.body);
   liftBlockImages(doc.body);
   return { html: doc.body.innerHTML, skippedFileImages: 0 };
 }
@@ -424,6 +427,82 @@ function headingLevel(el: Element): number | null {
   return null;
 }
 
+function cellWidthPx(el: HTMLElement): number | null {
+  const style = el.getAttribute("style") || "";
+  const fromStyle = style.match(/(?:^|;)\s*width:\s*([\d.]+)\s*(px|pt)\b/i);
+  if (fromStyle) {
+    const amount = Number(fromStyle[1]);
+    if (!Number.isFinite(amount) || amount <= 0) return null;
+    return fromStyle[2].toLowerCase() === "pt" ? Math.round((amount * 96) / 72) : Math.round(amount);
+  }
+  const plain = (el.getAttribute("width") || "").match(/^([\d.]+)$/);
+  if (!plain) return null;
+  const amount = Number(plain[1]);
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  return Math.round(amount);
+}
+
+function cellIsEmpty(cell: HTMLTableCellElement): boolean {
+  if (cell.querySelector("img, table")) return false;
+  return !(cell.textContent || "").replace(/\u00a0/g, " ").trim();
+}
+
+function dropEmptyColumns(root: HTMLElement) {
+  root.querySelectorAll("table").forEach((node) => {
+    const table = node as HTMLTableElement;
+    const rows = Array.from(table.rows);
+    const grid: HTMLTableCellElement[][] = rows.map(() => []);
+    rows.forEach((row, rowIndex) => {
+      let column = 0;
+      Array.from(row.cells).forEach((cell) => {
+        while (grid[rowIndex][column]) column += 1;
+        const colSpan = Math.max(1, cell.colSpan || 1);
+        const rowSpan = Math.max(1, cell.rowSpan || 1);
+        for (let rr = rowIndex; rr < Math.min(rows.length, rowIndex + rowSpan); rr += 1) {
+          for (let cc = column; cc < column + colSpan; cc += 1) grid[rr][cc] = cell;
+        }
+        column += colSpan;
+      });
+    });
+    const width = grid.reduce((max, row) => Math.max(max, row.length), 0);
+    const drop = new Set<number>();
+    for (let column = 0; column < width; column += 1) {
+      const seen = new Set<HTMLTableCellElement>();
+      let empty = true;
+      for (const row of grid) {
+        const cell = row[column];
+        if (!cell || seen.has(cell)) continue;
+        seen.add(cell);
+        if (!cellIsEmpty(cell)) {
+          empty = false;
+          break;
+        }
+      }
+      if (empty) drop.add(column);
+    }
+    if (drop.size === 0) return;
+    const removed = new Set<HTMLTableCellElement>();
+    grid.forEach((row) => {
+      row.forEach((cell, column) => {
+        if (!cell || removed.has(cell)) return;
+        let start = column;
+        while (start > 0 && row[start - 1] === cell) start -= 1;
+        if (start !== column) return;
+        const span = Math.max(1, cell.colSpan || 1);
+        let covered = 0;
+        for (let index = 0; index < span; index += 1) if (drop.has(start + index)) covered += 1;
+        if (covered === span) {
+          removed.add(cell);
+          cell.remove();
+        }
+      });
+    });
+    rows.forEach((row) => {
+      if (row.cells.length === 0) row.remove();
+    });
+  });
+}
+
 function ensureTableCells(root: HTMLElement) {
   root.querySelectorAll("td, th").forEach((cell) => {
     const blocks = new Set(["P", "H1", "H2", "H3", "UL", "OL", "BLOCKQUOTE", "TABLE", "HR", "IMG"]);
@@ -470,6 +549,7 @@ function cleanElement(el: HTMLElement) {
   const href = el.getAttribute("href");
   const src = el.getAttribute("src");
   const alt = el.getAttribute("alt");
+  const widthPx = el.tagName === "TD" || el.tagName === "TH" ? cellWidthPx(el) : null;
   const style = filterStyle(el.getAttribute("style") || "");
   for (const attribute of Array.from(el.attributes)) el.removeAttribute(attribute.name);
 
@@ -478,6 +558,11 @@ function cleanElement(el: HTMLElement) {
   }
   if ((el.tagName === "TD" || el.tagName === "TH") && rowspan && /^\d+$/.test(rowspan)) {
     el.setAttribute("rowspan", rowspan);
+  }
+  if ((el.tagName === "TD" || el.tagName === "TH") && widthPx) {
+    const spanCount = colspan && /^\d+$/.test(colspan) ? Math.max(1, Number(colspan)) : 1;
+    const each = Math.max(1, Math.round(widthPx / spanCount));
+    el.setAttribute("colwidth", Array.from({ length: spanCount }, () => String(each)).join(","));
   }
   if (el.tagName === "A" && href && /^(https?:|mailto:)/i.test(href.trim())) {
     el.setAttribute("href", href.trim());

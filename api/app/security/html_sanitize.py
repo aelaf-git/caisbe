@@ -50,8 +50,8 @@ ALLOWED_ATTRIBUTES = {
     "h1": ["class", "style"],
     "h2": ["class", "style"],
     "h3": ["class", "style"],
-    "th": ["colspan", "rowspan", "class", "style"],
-    "td": ["colspan", "rowspan", "class", "style"],
+    "th": ["colspan", "rowspan", "colwidth", "class", "style"],
+    "td": ["colspan", "rowspan", "colwidth", "class", "style"],
     "code": ["class"],
     "pre": ["class"],
 }

@@ -35,7 +35,7 @@ const ALLOWED_TAGS = [
   "td",
 ];
 
-const ALLOWED_ATTR = ["href", "src", "alt", "title", "target", "rel", "class", "style", "colspan", "rowspan"];
+const ALLOWED_ATTR = ["href", "src", "alt", "title", "target", "rel", "class", "style", "colspan", "rowspan", "colwidth"];
 
 function hardenLinks(node: Element): void {
   if (node.tagName !== "A") return;

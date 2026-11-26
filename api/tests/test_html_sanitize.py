@@ -2,10 +2,11 @@ from app.security.html_sanitize import sanitize_html
 
 
 def test_table_with_colspan_survives() -> None:
-    html = '<table><tbody><tr><td colspan="2" style="text-align: center">A</td><td>B</td></tr></tbody></table>'
+    html = '<table><tbody><tr><td colspan="2" colwidth="40,40" style="text-align: center">A</td><td>B</td></tr></tbody></table>'
     cleaned = sanitize_html(html) or ""
     assert "<table>" in cleaned
     assert 'colspan="2"' in cleaned
+    assert "colwidth" in cleaned
     assert "text-align" in cleaned
     assert ">A<" in cleaned
     assert ">B<" in cleaned

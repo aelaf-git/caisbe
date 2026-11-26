@@ -1,5 +1,7 @@
 """Production defaults, OpenAPI exposure, and credentialed CORS."""
 
+import logging
+
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -56,6 +58,16 @@ def test_development_allows_placeholder_secrets(monkeypatch) -> None:
     monkeypatch.setattr(settings, "jwt_secret", DEFAULT_JWT_SECRET)
     monkeypatch.setattr(settings, "admin_password", DEFAULT_ADMIN_PASSWORD)
     validate_production_settings()
+
+
+def test_production_warns_when_stripe_keys_are_missing(monkeypatch, caplog) -> None:
+    monkeypatch.setattr(settings, "app_env", "production")
+    monkeypatch.setattr(settings, "jwt_secret", "unique-jwt-secret")
+    monkeypatch.setattr(settings, "stripe_secret_key", "")
+    monkeypatch.setattr(settings, "stripe_publishable_key", "")
+    with caplog.at_level(logging.WARNING):
+        validate_production_settings()
+    assert "Card payments are off" in caplog.text
 
 
 def test_openapi_hidden_in_production(monkeypatch) -> None:

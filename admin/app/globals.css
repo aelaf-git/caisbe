@@ -91,6 +91,7 @@
 
 .rich-text-editor table {
   width: 100%;
+  max-width: 100%;
   border-collapse: collapse;
   margin: 0.75rem 0;
 }
@@ -100,7 +101,6 @@
   border: 1px solid var(--color-caisbe-border);
   padding: 0.4rem 0.55rem;
   vertical-align: top;
-  min-width: 4rem;
 }
 
 .rich-text-editor th {

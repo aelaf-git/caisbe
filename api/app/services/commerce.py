@@ -1005,9 +1005,10 @@ def settle_checkout(db: Session, order: Order, *, cancel_url: str) -> tuple[str 
     """Open embedded Stripe Checkout when Stripe keys are configured.
 
     Returns ``(checkout_url, client_secret)``. Embedded checkout leaves the URL
-    empty and returns the client secret for the on-page form. With no Stripe
-    key, record a mock payment and fulfill the order so the purchase is not
-    locked. Returns ``(None, None)`` once the order is paid.
+    empty and returns the client secret for the on-page form. Outside production,
+    a missing Stripe key records a mock payment and fulfills the order so local
+    purchases are not locked. Production refuses that path. Returns ``(None, None)``
+    once the order is paid.
     """
     order = (
         db.query(Order)
@@ -1032,6 +1033,12 @@ def settle_checkout(db: Session, order: Order, *, cancel_url: str) -> tuple[str 
         payment.stripe_session_id = session_id
         db.commit()
         return None, client_secret
+    if settings.is_production:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Card payment is not available yet. CAISBE is connecting Stripe.",
+        )
     payment = order.payments[0] if order.payments else None
     if payment is None:
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Order has no payment.")

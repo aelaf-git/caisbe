@@ -10,7 +10,9 @@ from app import models  # noqa: F401 — register models on metadata
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Leave the API process loggers in place. The default fileConfig disables
+    # them, which hid startup failures after migrations ran.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
 
@@ -28,7 +30,6 @@ def _widen_alembic_version_num(connection) -> None:
     connection.execute(
         text("ALTER TABLE alembic_version ALTER COLUMN version_num TYPE VARCHAR(128)")
     )
-    connection.commit()
 
 
 def run_migrations_offline() -> None:
@@ -52,7 +53,7 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
 
-    with connectable.connect() as connection:
+    with connectable.begin() as connection:
         if connection.dialect.name == "sqlite":
             # A few revisions insert rows into tables whose default is now().
             # Postgres provides that function; SQLite needs it registered so the
@@ -63,11 +64,12 @@ def run_migrations_online() -> None:
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
-            transaction_per_migration=True,
         )
-
-        with context.begin_transaction():
-            context.run_migrations()
+        # One transaction for the whole upgrade. Alembic's own
+        # begin_transaction() was leaving Postgres to roll the DDL back when
+        # this connection closed, so startup logged every revision and then
+        # found an empty database.
+        context.run_migrations()
 
 
 if context.is_offline_mode():
