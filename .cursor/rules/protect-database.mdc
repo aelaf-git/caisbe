@@ -1,0 +1,34 @@
+---
+description: Never write or run anything that can erase the database
+alwaysApply: true
+---
+
+# Do not erase the database
+
+Never write, suggest as a step to run, or execute code or commands that can drop, truncate, reset, or wipe the database. This includes local Postgres, Docker volumes, and any `DATABASE_URL` that is not an in-memory SQLite database created for a single test process.
+
+If a request, plan, migration, script, or test would erase stored data, stop. Tell the user what would be destroyed and do not implement that part.
+
+## Do not run or add
+
+- `DROP DATABASE`, `DROP SCHEMA`, `DROP TABLE`, `TRUNCATE`, or `DELETE` without a specific row the user asked to remove
+- `Base.metadata.drop_all`, `metadata.drop_all`, or creating and dropping the whole schema against Postgres
+- `alembic downgrade`, `alembic downgrade base`, or a new migration whose downgrade drops tables that hold real data
+- `docker compose down -v`, `docker volume rm`, or deleting `caisbe_pgdata`
+- `api/scripts/copy_sqlite_to_postgres.py` (it truncates Postgres tables)
+- Pointing tests, scripts, or `DATABASE_URL` at the real database and then resetting it
+
+## Allowed
+
+- Ordinary deletes of one record the user asked to remove (one user, one course, one token)
+- Schema changes that add or alter columns and keep existing rows
+- The existing pytest fixture in `api/tests/conftest.py`, which drops tables only on `sqlite+pysqlite:///:memory:`. Do not point that fixture at Postgres or remove its in-memory `DATABASE_URL` override.
+
+```python
+# ❌ BAD — wipes stored data
+Base.metadata.drop_all(bind=engine)
+db.execute(text("TRUNCATE TABLE users RESTART IDENTITY CASCADE"))
+
+# ✅ GOOD — removes one requested row
+db.query(User).filter(User.id == user_id).delete()
+```
