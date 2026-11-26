@@ -493,7 +493,16 @@ function AdminCourseEditorInner() {
       <EmptyState
         title="Course unavailable"
         description={error ?? "This course could not be found."}
-        action={<BackButton href="/courses" label="Return to courses" />}
+        action={
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            {error ? (
+              <Button type="button" variant="secondary" onClick={() => void load()}>
+                Retry
+              </Button>
+            ) : null}
+            <BackButton href="/courses" label="Return to courses" />
+          </div>
+        }
       />
     );
   }

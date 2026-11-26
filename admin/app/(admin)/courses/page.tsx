@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
-import { buttonStyles } from "@/components/ui/Button";
+import Button, { buttonStyles } from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
 import { EditIconLink } from "@/components/ui/IconPencil";
@@ -29,21 +29,22 @@ export default function AdminCoursesPage() {
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
 
-  useEffect(() => {
-    async function load() {
-      setLoading(true);
-      setError(null);
-      try {
-        const data = await apiFetch<Course[]>("/admin/courses");
-        setCourses(data);
-      } catch (err) {
-        setError(err instanceof ApiError ? err.detail : "Unable to load courses.");
-      } finally {
-        setLoading(false);
-      }
+  const loadCourses = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await apiFetch<Course[]>("/admin/courses");
+      setCourses(data);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Unable to load courses.");
+    } finally {
+      setLoading(false);
     }
-    void load();
   }, []);
+
+  useEffect(() => {
+    void loadCourses();
+  }, [loadCourses]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -126,12 +127,21 @@ export default function AdminCoursesPage() {
           </label>
       </div>
 
-        {error ? <div className="p-5 md:p-6"><Alert tone="error">{error}</Alert></div> : null}
         {loading ? (
           <div className="space-y-3 p-5 md:p-6">
             {[0, 1, 2, 3].map((item) => <Skeleton key={item} className="h-16 w-full" />)}
           </div>
-        ) : filtered.length === 0 ? (
+        ) : (
+          <>
+            {error ? (
+              <div className="flex flex-col items-start gap-4 border-b border-ifma-border-light p-5 md:p-6">
+                <Alert tone="error">{error}</Alert>
+                <Button type="button" variant="secondary" onClick={() => void loadCourses()}>
+                  Retry
+                </Button>
+              </div>
+            ) : null}
+            {error && courses.length === 0 ? null : filtered.length === 0 ? (
           <div className="p-5 md:p-6">
             <EmptyState
               title={courses.length === 0 ? "Create your first course" : "No matching courses"}
@@ -181,6 +191,8 @@ export default function AdminCoursesPage() {
               </li>
             ))}
           </ul>
+            )}
+          </>
         )}
       </Card>
     </div>
